@@ -1,0 +1,6 @@
+{
+  "name": "Campo de Girasoles 3D",
+  "description": "Escena interactiva 3D a pantalla completa en Three.js de un campo continuo de girasoles con sendero de tierra, brisa orgánica, controles de caminata y transiciones entre amanecer, atardecer y anochecer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
