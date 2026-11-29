@@ -91,15 +91,6 @@
         text-shadow: 0 2px 14px rgba(18, 13, 8, 0.55);
       }
 
-      .scene-title p {
-        margin: 4px 0 0;
-        font-size: 0.78rem;
-        font-weight: 400;
-        letter-spacing: 0.015em;
-        color: rgba(255, 249, 238, 0.86);
-        text-shadow: 0 1px 10px rgba(18, 13, 8, 0.55);
-      }
-
       /* Indicador sutil de caminata/posición y botón discreto para volver al inicio */
       .walk-status-row {
         margin-top: 8px;
@@ -809,7 +800,6 @@
 
     <header class="scene-title" aria-live="polite">
       <h1>El camino de Lesen y Artemis que sigue floreciendo</h1>
-      <p id="atmosphere-caption">Atardecer · Luz dorada y brisa suave sobre el sendero</p>
       <div class="walk-status-row">
         <span class="walk-status-badge" id="walk-status-badge">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -826,11 +816,11 @@
 
     <aside class="hud-corner" aria-label="Controles de ambiente y cámara">
       <div class="hud-panel" role="group" aria-label="Modo de luz y clima">
-        <button type="button" class="hud-btn" data-mode="dawn" aria-pressed="false">
+        <button type="button" class="hud-btn is-active" data-mode="dawn" aria-pressed="true">
           <span class="hud-swatch hud-swatch--dawn" aria-hidden="true"></span>
           Amanecer
         </button>
-        <button type="button" class="hud-btn is-active" data-mode="sunset" aria-pressed="true">
+        <button type="button" class="hud-btn" data-mode="sunset" aria-pressed="false">
           <span class="hud-swatch hud-swatch--sunset" aria-hidden="true"></span>
           Atardecer
         </button>
@@ -1018,7 +1008,6 @@
       // =========================================================================
       const canvas = document.getElementById('scene-canvas');
       const fallbackEl = document.getElementById('webgl-fallback');
-      const captionEl = document.getElementById('atmosphere-caption');
 
       const isTouchDevice = window.matchMedia('(hover: none), (pointer: coarse)').matches || 'ontouchstart' in window;
 
@@ -1068,7 +1057,7 @@
       // 2. SCENE, STUDIO ENVIRONMENT & CAMERA
       // =========================================================================
       const scene = new THREE.Scene();
-      scene.fog = new THREE.FogExp2(0xdfc094, 0.0078);
+      scene.fog = new THREE.FogExp2(0xe2c3b4, 0.0092);
 
       const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.12, 960);
       // Agrega la cámara al grafo de la escena para mantener sincronizado el THREE.AudioListener en cada frame
@@ -1078,7 +1067,7 @@
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
       const envRT = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
       scene.environment = envRT.texture;
-      scene.environmentIntensity = 0.24;
+      scene.environmentIntensity = 0.28;
       pmremGenerator.dispose();
 
       // =========================================================================
@@ -1696,23 +1685,23 @@
       // 5. NATURAL GOLDEN-HOUR ENVELOPING SKY DOME (DYNAMIC VOLUMETRIC CLOUDS)
       // =========================================================================
       const skyUniforms = {
-        uZenithColor: { value: new THREE.Color('#7f7c82') },
-        uMidColor: { value: new THREE.Color('#cca78d') },
-        uHorizonColor: { value: new THREE.Color('#f7dab0') },
-        uGroundColor: { value: new THREE.Color('#7d6c4d') },
-        uSunDir: { value: new THREE.Vector3(-0.22, 0.145, -0.964).normalize() },
-        uSunColor: { value: new THREE.Color('#fff1cc') },
-        uSunHaloColor: { value: new THREE.Color('#ffd38e') },
-        uSunIntensity: { value: 1.05 },
-        uSunCoreSize: { value: 0.00055 },
-        uCloudLightColor: { value: new THREE.Color('#ffe4bc') },
-        uCloudShadowColor: { value: new THREE.Color('#8c6f72') },
-        uCloudOpacity: { value: 0.86 },
-        uCloudCoverage: { value: 0.54 },
-        uCloudDensity: { value: 1.05 },
-        uCloudSpeed: { value: 0.3 },
-        uCloudSilverLining: { value: 1.18 },
-        uStarOpacity: { value: 0.0 },
+        uZenithColor: { value: new THREE.Color('#6f8bb8') },
+        uMidColor: { value: new THREE.Color('#dbb0ac') },
+        uHorizonColor: { value: new THREE.Color('#efd2be') },
+        uGroundColor: { value: new THREE.Color('#7a7862') },
+        uSunDir: { value: new THREE.Vector3(-0.62, 0.16, -0.77).normalize() },
+        uSunColor: { value: new THREE.Color('#fff0df') },
+        uSunHaloColor: { value: new THREE.Color('#ffd3bd') },
+        uSunIntensity: { value: 0.95 },
+        uSunCoreSize: { value: 0.0005 },
+        uCloudLightColor: { value: new THREE.Color('#fff1e8') },
+        uCloudShadowColor: { value: new THREE.Color('#a896ab') },
+        uCloudOpacity: { value: 0.78 },
+        uCloudCoverage: { value: 0.48 },
+        uCloudDensity: { value: 0.85 },
+        uCloudSpeed: { value: 0.22 },
+        uCloudSilverLining: { value: 0.92 },
+        uStarOpacity: { value: 0.04 },
         uTime: { value: 0.0 },
       };
 
@@ -2044,9 +2033,9 @@
       // =========================================================================
       const windUniforms = {
         uTime: { value: 0 },
-        uWindStrength: { value: 1.0 },
-        uHelioYaw: { value: 0.44 },
-        uHelioPitch: { value: 0.04 },
+        uWindStrength: { value: 0.75 },
+        uHelioYaw: { value: -0.54 },
+        uHelioPitch: { value: 0.09 },
         uHelioSunWeight: { value: 1.0 },
       };
 
@@ -3584,7 +3573,6 @@
       // =========================================================================
       const PRESETS = {
         dawn: {
-          caption: 'Amanecer · Luz pastel rosada y neblina matinal suave',
           zenith: new THREE.Color('#6f8bb8'),
           mid: new THREE.Color('#dbb0ac'),
           horizon: new THREE.Color('#efd2be'),
@@ -3621,7 +3609,6 @@
           windStrength: 0.75,
         },
         sunset: {
-          caption: 'Atardecer · Luz dorada y brisa suave sobre el sendero',
           zenith: new THREE.Color('#7e7d84'),
           mid: new THREE.Color('#caa68b'),
           horizon: new THREE.Color('#ebca9b'),
@@ -3658,7 +3645,6 @@
           windStrength: 0.95,
         },
         night: {
-          caption: 'Anochecer · Cielo estrellado, luz de luna y luciérnagas',
           zenith: new THREE.Color('#050a18'),
           mid: new THREE.Color('#0d1c38'),
           horizon: new THREE.Color('#192f4f'),
@@ -3696,49 +3682,49 @@
         },
       };
 
-      let activeMode = 'sunset';
+      const DEFAULT_ATMO_MODE = 'dawn';
+      let activeMode = DEFAULT_ATMO_MODE;
       const currentAtmo = {
-        zenith: PRESETS.sunset.zenith.clone(),
-        mid: PRESETS.sunset.mid.clone(),
-        horizon: PRESETS.sunset.horizon.clone(),
-        ground: PRESETS.sunset.ground.clone(),
-        fogColor: PRESETS.sunset.fogColor.clone(),
-        fogDensity: PRESETS.sunset.fogDensity,
-        sunDir: PRESETS.sunset.sunDir.clone(),
-        sunColor: PRESETS.sunset.sunColor.clone(),
-        sunHaloColor: PRESETS.sunset.sunHaloColor.clone(),
-        sunIntensity: PRESETS.sunset.sunIntensity,
-        sunDiscIntensity: PRESETS.sunset.sunDiscIntensity,
-        sunCoreSize: PRESETS.sunset.sunCoreSize,
-        cloudLight: PRESETS.sunset.cloudLight.clone(),
-        cloudShadow: PRESETS.sunset.cloudShadow.clone(),
-        cloudOpacity: PRESETS.sunset.cloudOpacity,
-        cloudCoverage: PRESETS.sunset.cloudCoverage,
-        cloudDensity: PRESETS.sunset.cloudDensity,
-        cloudSpeed: PRESETS.sunset.cloudSpeed,
-        cloudSilverLining: PRESETS.sunset.cloudSilverLining,
-        helioYaw: PRESETS.sunset.helioYaw,
-        helioPitch: PRESETS.sunset.helioPitch,
-        helioSunWeight: PRESETS.sunset.helioSunWeight,
-        hemiSky: PRESETS.sunset.hemiSky.clone(),
-        hemiGround: PRESETS.sunset.hemiGround.clone(),
-        hemiIntensity: PRESETS.sunset.hemiIntensity,
-        fillColor: PRESETS.sunset.fillColor.clone(),
-        fillIntensity: PRESETS.sunset.fillIntensity,
-        envIntensity: PRESETS.sunset.envIntensity,
-        exposure: PRESETS.sunset.exposure,
-        pollenOpacity: PRESETS.sunset.pollenOpacity,
-        pollenColor: PRESETS.sunset.pollenColor.clone(),
-        fireflyOpacity: PRESETS.sunset.fireflyOpacity,
-        starOpacity: PRESETS.sunset.starOpacity,
-        windStrength: PRESETS.sunset.windStrength,
+        zenith: PRESETS.dawn.zenith.clone(),
+        mid: PRESETS.dawn.mid.clone(),
+        horizon: PRESETS.dawn.horizon.clone(),
+        ground: PRESETS.dawn.ground.clone(),
+        fogColor: PRESETS.dawn.fogColor.clone(),
+        fogDensity: PRESETS.dawn.fogDensity,
+        sunDir: PRESETS.dawn.sunDir.clone(),
+        sunColor: PRESETS.dawn.sunColor.clone(),
+        sunHaloColor: PRESETS.dawn.sunHaloColor.clone(),
+        sunIntensity: PRESETS.dawn.sunIntensity,
+        sunDiscIntensity: PRESETS.dawn.sunDiscIntensity,
+        sunCoreSize: PRESETS.dawn.sunCoreSize,
+        cloudLight: PRESETS.dawn.cloudLight.clone(),
+        cloudShadow: PRESETS.dawn.cloudShadow.clone(),
+        cloudOpacity: PRESETS.dawn.cloudOpacity,
+        cloudCoverage: PRESETS.dawn.cloudCoverage,
+        cloudDensity: PRESETS.dawn.cloudDensity,
+        cloudSpeed: PRESETS.dawn.cloudSpeed,
+        cloudSilverLining: PRESETS.dawn.cloudSilverLining,
+        helioYaw: PRESETS.dawn.helioYaw,
+        helioPitch: PRESETS.dawn.helioPitch,
+        helioSunWeight: PRESETS.dawn.helioSunWeight,
+        hemiSky: PRESETS.dawn.hemiSky.clone(),
+        hemiGround: PRESETS.dawn.hemiGround.clone(),
+        hemiIntensity: PRESETS.dawn.hemiIntensity,
+        fillColor: PRESETS.dawn.fillColor.clone(),
+        fillIntensity: PRESETS.dawn.fillIntensity,
+        envIntensity: PRESETS.dawn.envIntensity,
+        exposure: PRESETS.dawn.exposure,
+        pollenOpacity: PRESETS.dawn.pollenOpacity,
+        pollenColor: PRESETS.dawn.pollenColor.clone(),
+        fireflyOpacity: PRESETS.dawn.fireflyOpacity,
+        starOpacity: PRESETS.dawn.starOpacity,
+        windStrength: PRESETS.dawn.windStrength,
       };
 
       const modeButtons = Array.from(document.querySelectorAll('.hud-btn[data-mode]'));
       function setAtmosphereMode(mode) {
         if (!PRESETS[mode]) return;
         activeMode = mode;
-        captionEl.textContent = PRESETS[mode].caption;
         modeButtons.forEach((btn) => {
           const isSelected = btn.dataset.mode === mode;
           btn.classList.toggle('is-active', isSelected);
@@ -5969,10 +5955,11 @@
         if (joystickKnob) joystickKnob.style.transform = 'translate3d(0, 0, 0)';
       }
 
-      // Devuelve suavemente a la posición y orientación inicial (antes del girasol 01, sin tarjetas abiertas)
+      // Devuelve suavemente a la posición, orientación e iluminación inicial (Amanecer, antes del girasol 01)
       function startReturnToTrailStart() {
         closeMemoryModal({ manual: false });
         suppressedMemoryIndex = null;
+        setAtmosphereMode(DEFAULT_ATMO_MODE);
         player.returningToStart = true;
         player.vx = 0;
         player.vz = 0;
