@@ -879,8 +879,8 @@
             </svg>
             <p class="polaroid-empty__label" id="polaroid-empty-label">Recuerdo no disponible</p>
           </div>
-          <img id="polaroid-img" class="polaroid-media" alt="Recuerdo fotográfico" hidden />
-          <video id="polaroid-video" class="polaroid-media polaroid-media--video" controls playsinline loop preload="metadata" hidden></video>
+          <img id="polaroid-img" class="polaroid-media" alt="Recuerdo fotográfico" loading="lazy" decoding="async" hidden />
+          <video id="polaroid-video" class="polaroid-media polaroid-media--video" controls playsinline loop preload="none" hidden></video>
         </div>
 
         <div class="polaroid-caption">
@@ -1010,6 +1010,10 @@
       const fallbackEl = document.getElementById('webgl-fallback');
 
       const isTouchDevice = window.matchMedia('(hover: none), (pointer: coarse)').matches || 'ontouchstart' in window;
+      const isMobileDevice =
+        isTouchDevice &&
+        (Math.min(window.innerWidth, window.innerHeight) <= 900 ||
+          /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
 
       const isSoftwareGl = (() => {
         try {
@@ -1025,11 +1029,15 @@
         }
       })();
 
+      // Limita pixelRatio en móviles (máx. 1.5) y ajusta antialias para mantener movimiento fluido
+      const MAX_PIXEL_RATIO = isSoftwareGl ? 1 : isMobileDevice ? 1.5 : 2;
+      const initialPixelRatio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+
       let renderer;
       try {
         renderer = new THREE.WebGLRenderer({
           canvas,
-          antialias: !isSoftwareGl,
+          antialias: !isSoftwareGl && !(isMobileDevice && (window.devicePixelRatio || 1) >= 2),
           powerPreference: 'high-performance',
         });
       } catch {
@@ -1040,10 +1048,10 @@
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.04;
-      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+      renderer.setPixelRatio(initialPixelRatio);
       renderer.setSize(window.innerWidth, window.innerHeight, false);
       renderer.shadowMap.enabled = !isSoftwareGl;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = isMobileDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
       canvas.addEventListener('webglcontextlost', (e) => {
         e.preventDefault();
@@ -1057,9 +1065,14 @@
       // 2. SCENE, STUDIO ENVIRONMENT & CAMERA
       // =========================================================================
       const scene = new THREE.Scene();
-      scene.fog = new THREE.FogExp2(0xe2c3b4, 0.0092);
+      scene.fog = new THREE.FogExp2(0xe2c3b4, 0.0092 * (isMobileDevice ? 1.12 : 1.0));
 
-      const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.12, 960);
+      const camera = new THREE.PerspectiveCamera(
+        54,
+        window.innerWidth / window.innerHeight,
+        0.12,
+        isMobileDevice ? 840 : 960
+      );
       // Agrega la cámara al grafo de la escena para mantener sincronizado el THREE.AudioListener en cada frame
       scene.add(camera);
 
@@ -1157,7 +1170,7 @@
       // =========================================================================
       // 4. HIGH-FIDELITY PROCEDURAL BOTANICAL & SOIL TEXTURES (ZERO 404s)
       // =========================================================================
-      const maxAnisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+      const maxAnisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), isMobileDevice ? 4 : 8);
 
       function createSoilTextures() {
         const size = 512;
@@ -1827,7 +1840,7 @@
               float clampedY = max(h, 0.065);
               float tStart = CLOUD_BASE / clampedY;
               float tEnd = min(CLOUD_TOP / clampedY, tStart + 8.5);
-              float stepLen = (tEnd - tStart) / 9.0;
+              float stepLen = (tEnd - tStart) / ${isMobileDevice || isSoftwareGl ? '5.0' : '9.0'};
               float drift = uTime * 0.095 * max(uCloudSpeed, 0.05);
 
               // Subtle blue-noise-style ray jitter eliminates horizontal layer banding
@@ -1837,16 +1850,19 @@
               float fwdPhase = hgPhase(sunDot, 0.62) * 1.75 + hgPhase(sunDot, -0.22) * 0.45;
               vec3 cloudLightAccum = vec3(0.0);
 
-              for (int i = 0; i < 9; i++) {
+              for (int i = 0; i < ${isMobileDevice || isSoftwareGl ? '5' : '9'}; i++) {
                 vec3 samplePos = dir * t;
                 float hFrac = clamp((samplePos.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE), 0.0, 1.0);
                 float dens = sampleVolumetricCloud(samplePos, hFrac, drift);
 
                 if (dens > 0.002) {
-                  // 2-tap directional light march toward sun/moon for volumetric self-shadowing
+                  // Directional light march toward sun/moon for volumetric self-shadowing
                   float dSun1 = sampleVolumetricCloud(samplePos + sDir * 0.34, clamp(hFrac + sDir.y * 0.24, 0.0, 1.0), drift);
-                  float dSun2 = sampleVolumetricCloud(samplePos + sDir * 0.88, clamp(hFrac + sDir.y * 0.56, 0.0, 1.0), drift);
-                  float opticalDepth = (dSun1 * 0.65 + dSun2 * 0.95) * 1.35;
+                  ${
+                    isMobileDevice || isSoftwareGl
+                      ? 'float opticalDepth = dSun1 * 1.65;'
+                      : 'float dSun2 = sampleVolumetricCloud(samplePos + sDir * 0.88, clamp(hFrac + sDir.y * 0.56, 0.0, 1.0), drift); float opticalDepth = (dSun1 * 0.65 + dSun2 * 0.95) * 1.35;'
+                  }
                   float beer = exp(-opticalDepth);
                   float powder = 0.38 + 0.62 * (1.0 - exp(-dens * 2.6));
                   float sunEnergy = beer * powder;
@@ -1899,7 +1915,7 @@
       scene.add(skyDome);
 
       // Additional delicate star points for crisp night skies
-      const starCount = 740;
+      const starCount = isMobileDevice ? 420 : 740;
       const starPositions = new Float32Array(starCount * 3);
       const starSeeds = new Float32Array(starCount);
       const starRand = seededRandom(8821);
@@ -2519,7 +2535,7 @@
       // =========================================================================
       // 9. MASSIVE DENSE SEA OF SUNFLOWERS (NEAR/MID 4,000 FULL + 6,800 DISTANT)
       // =========================================================================
-      const NEAR_SUNFLOWER_COUNT = 6400;
+      const NEAR_SUNFLOWER_COUNT = isMobileDevice ? 3800 : 6400;
       const stemInst = new THREE.InstancedMesh(stemGeo, stemMat, NEAR_SUNFLOWER_COUNT);
       const leafInst = new THREE.InstancedMesh(leavesGeo, leafMat, NEAR_SUNFLOWER_COUNT);
       const calyxInst = new THREE.InstancedMesh(calyxGeo, calyxMat, NEAR_SUNFLOWER_COUNT);
@@ -2532,7 +2548,7 @@
         inst.receiveShadow = true;
       });
       stemInst.castShadow = true;
-      leafInst.castShadow = true;
+      leafInst.castShadow = !isMobileDevice;
       discInst.castShadow = true;
       petalInst.castShadow = true;
 
@@ -2834,7 +2850,8 @@
         let x;
         let z;
 
-        if (placed < 2600) {
+        const NEAR_TRAIL_QUOTA = isMobileDevice ? 2000 : 2600;
+        if (placed < NEAR_TRAIL_QUOTA) {
           // Ultra-dense corridor framing both sides of the winding dirt footpath from z = +116m down to z = -136m
           z = -136 + fieldRand() * 252;
           const side = fieldRand() > 0.5 ? 1 : -1;
@@ -2896,7 +2913,7 @@
       });
 
       // Distant horizon sea of complete grounded sunflowers (6,800 2-card plants with stem+leaves+head outside the walkable zone)
-      const DISTANT_COUNT = 6800;
+      const DISTANT_COUNT = isMobileDevice ? 3200 : 6800;
       const distantHeadGeo = new THREE.PlaneGeometry(1.06, 2.08, 1, 2);
       distantHeadGeo.translate(0, 1.01, 0);
       const distantHeadGeo2 = distantHeadGeo.clone();
@@ -2969,7 +2986,7 @@
       }
 
       // Layer A: Thick leafy green understory bushes filling every gap between sunflower stems across the full walkable valley!
-      const UNDERSTORY_COUNT = 6000;
+      const UNDERSTORY_COUNT = isMobileDevice ? 2800 : 6000;
       const understoryGeo = createCrossedFoliageCardGeo(1.15, 0.96);
       const understoryMat = new THREE.MeshStandardMaterial({
         map: understoryTexture,
@@ -2983,16 +3000,17 @@
 
       const understoryInst = new THREE.InstancedMesh(understoryGeo, understoryMat, UNDERSTORY_COUNT);
       understoryInst.frustumCulled = false;
-      understoryInst.receiveShadow = true;
+      understoryInst.receiveShadow = !isMobileDevice;
 
       const uRand = seededRandom(5519);
+      const UNDERSTORY_TRAIL_QUOTA = isMobileDevice ? 1600 : 2600;
       let uPlaced = 0;
       let uAttempts = 0;
       while (uPlaced < UNDERSTORY_COUNT && uAttempts < UNDERSTORY_COUNT * 10) {
         uAttempts++;
         let x;
         let z;
-        if (uPlaced < 2600) {
+        if (uPlaced < UNDERSTORY_TRAIL_QUOTA) {
           z = -136 + uRand() * 252;
           const side = uRand() > 0.5 ? 1 : -1;
           const hw = pathHalfWidthAt(z);
@@ -3025,7 +3043,7 @@
       scene.add(understoryInst);
 
       // Layer B: Dense wild meadow grass & path-border tufts spilling softly onto the dirt path margins beyond #18
-      const GRASS_COUNT = 6400;
+      const GRASS_COUNT = isMobileDevice ? 3000 : 6400;
       const grassGeo = createCrossedFoliageCardGeo(0.72, 0.54);
       const grassMat = new THREE.MeshStandardMaterial({
         map: grassClumpTexture,
@@ -3039,16 +3057,17 @@
 
       const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, GRASS_COUNT);
       grassInst.frustumCulled = false;
-      grassInst.receiveShadow = true;
+      grassInst.receiveShadow = !isMobileDevice;
 
       const grassRand = seededRandom(9943);
+      const GRASS_TRAIL_QUOTA = isMobileDevice ? 2000 : 3600;
       let grassPlaced = 0;
       let grassAttempts = 0;
       while (grassPlaced < GRASS_COUNT && grassAttempts < GRASS_COUNT * 10) {
         grassAttempts++;
         let x;
         let z;
-        if (grassPlaced < 3600) {
+        if (grassPlaced < GRASS_TRAIL_QUOTA) {
           // Lush overhanging grass border lining both sides of the winding dirt trail far past #18
           z = -138 + grassRand() * 256;
           const side = grassRand() > 0.5 ? 1 : -1;
@@ -3098,10 +3117,10 @@
         metalness: 0.02,
       });
 
-      const PEBBLE_COUNT = 960;
+      const PEBBLE_COUNT = isMobileDevice ? 480 : 960;
       const pebbleInst = new THREE.InstancedMesh(pebbleGeo, pebbleMat, PEBBLE_COUNT);
       pebbleInst.frustumCulled = false;
-      pebbleInst.receiveShadow = true;
+      pebbleInst.receiveShadow = !isMobileDevice;
 
       const pebRand = seededRandom(3318);
       for (let i = 0; i < PEBBLE_COUNT; i++) {
@@ -3382,7 +3401,7 @@
       // =========================================================================
       // 11. ATMOSPHERIC PARTICLES: GOLDEN POLLEN SPARKLES & NOCTURNAL FIREFLIES
       // =========================================================================
-      const POLLEN_COUNT = 460;
+      const POLLEN_COUNT = isMobileDevice ? 220 : 460;
       const pollenPos = new Float32Array(POLLEN_COUNT * 3);
       const pollenSeed = new Float32Array(POLLEN_COUNT * 3);
       const polRand = seededRandom(7741);
@@ -3459,7 +3478,7 @@
       scene.add(pollenPoints);
 
       // Warm glowing nocturnal fireflies (luciérnagas)
-      const FIREFLY_COUNT = 260;
+      const FIREFLY_COUNT = isMobileDevice ? 140 : 260;
       const fireflyPos = new Float32Array(FIREFLY_COUNT * 3);
       const fireflySeed = new Float32Array(FIREFLY_COUNT * 3);
       const ffRand = seededRandom(6129);
@@ -3546,11 +3565,12 @@
 
       const sunLight = new THREE.DirectionalLight(0xffe1ac, 2.55);
       sunLight.castShadow = !isSoftwareGl;
-      sunLight.shadow.mapSize.width = 2048;
-      sunLight.shadow.mapSize.height = 2048;
+      const shadowMapSize = isMobileDevice ? 1024 : 2048;
+      sunLight.shadow.mapSize.width = shadowMapSize;
+      sunLight.shadow.mapSize.height = shadowMapSize;
       sunLight.shadow.camera.near = 2;
-      sunLight.shadow.camera.far = 140;
-      const shadowBound = 30;
+      sunLight.shadow.camera.far = isMobileDevice ? 95 : 140;
+      const shadowBound = isMobileDevice ? 22 : 30;
       sunLight.shadow.camera.left = -shadowBound;
       sunLight.shadow.camera.right = shadowBound;
       sunLight.shadow.camera.top = shadowBound;
@@ -5874,10 +5894,54 @@
         polaroidModalEl.setAttribute('aria-hidden', 'false');
       }
 
+      // Precalentamiento ligero bajo demanda: solo prepara la siguiente foto al acercarse (nunca videos ni al iniciar)
+      let prewarmedMemoryIdx = null;
+      let prewarmImageHandle = null;
+      function prewarmMemoryPhoto(idx) {
+        if (idx === null || idx === prewarmedMemoryIdx) return;
+        const entry = memorySunflowers[idx];
+        if (!entry) return;
+        const mem = entry.memory;
+        if (!mem.mediaUrl || mem.mediaType !== 'image') return;
+        prewarmedMemoryIdx = idx;
+        const candidates = buildMediaCandidateUrls(mem);
+        if (!candidates.length) return;
+        const fileName = extractCleanMediaFileName(mem.mediaUrl);
+        const img = new Image();
+        img.decoding = 'async';
+        let attempt = 0;
+        const tryWarm = () => {
+          if (prewarmedMemoryIdx !== idx || attempt >= candidates.length) {
+            if (prewarmImageHandle === img) prewarmImageHandle = null;
+            return;
+          }
+          const url = candidates[attempt++];
+          img.onload = () => {
+            rememberWorkingMediaPrefix(url, fileName);
+            if (prewarmImageHandle === img) prewarmImageHandle = null;
+          };
+          img.onerror = () => {
+            tryWarm();
+          };
+          img.src = url;
+        };
+        prewarmImageHandle = img;
+        tryWarm();
+      }
+
+      function releasePolaroidMedia() {
+        stopPolaroidVideo();
+        polaroidImgEl.hidden = true;
+        if (polaroidImgEl.hasAttribute('src')) {
+          polaroidImgEl.removeAttribute('src');
+        }
+        polaroidVideoEl.hidden = true;
+      }
+
       function closeMemoryModal(options = {}) {
         if (activeMemoryIndex === null) return;
         const closedIdx = activeMemoryIndex;
-        stopPolaroidVideo();
+        releasePolaroidMedia();
         stopMemoryNarration();
         activeMemoryIndex = null;
         lastClosedMemoryIndex = closedIdx;
@@ -5891,6 +5955,12 @@
           focusSceneCanvas();
         }
       }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && !polaroidVideoEl.paused) {
+          polaroidVideoEl.pause();
+        }
+      });
 
       polaroidCloseBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -6265,7 +6335,7 @@
         const h = window.innerHeight;
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
-        const pr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2);
+        const pr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
         renderer.setPixelRatio(pr);
         renderer.setSize(w, h, false);
         starMat.uniforms.uPixelRatio.value = pr;
@@ -6993,7 +7063,7 @@
           EYE_HEIGHT + 0.45,
           PANORAMIC_HEIGHT_MAX * 0.7
         );
-        const fogScale = THREE.MathUtils.lerp(1.0, 0.36, elevBlend);
+        const fogScale = THREE.MathUtils.lerp(1.0, 0.36, elevBlend) * (isMobileDevice ? 1.12 : 1.0);
         scene.fog.color.copy(currentAtmo.fogColor).lerp(currentAtmo.mid, elevBlend * 0.2);
         scene.fog.density = currentAtmo.fogDensity * fogScale;
 
@@ -7323,6 +7393,11 @@
 
         nearestMemoryIndex = closestIdx;
 
+        // Precalienta únicamente la siguiente foto al acercarse (< 4.1 m, nunca al cargar en el punto inicial ni videos)
+        if (closestIdx !== null && closestDist < 4.1 && activeMemoryIndex === null && !player.returningToStart) {
+          prewarmMemoryPhoto(closestIdx);
+        }
+
         // Libera el bloqueo manual una vez que el usuario se aleja más allá del radio de cierre
         if (suppressedMemoryIndex !== null && suppressedCloseNorm >= 1.0) {
           suppressedMemoryIndex = null;
@@ -7371,7 +7446,7 @@
       // =========================================================================
       // 21B. PROCEDURAL 3D BUTTERFLIES (SEMI-TRANSPARENT WINGS & SMOOTH FLAPPING)
       // =========================================================================
-      const BUTTERFLY_COUNT = 38;
+      const BUTTERFLY_COUNT = isMobileDevice ? 22 : 38;
       const BUTTERFLY_MAX_DIST = 42;
       const butterflyGroup = new THREE.Group();
       butterflyGroup.name = 'meadow-butterflies';
