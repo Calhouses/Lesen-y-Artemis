@@ -1693,7 +1693,7 @@
       const distantHeadTexture = createDistantHeadTexture();
 
       // =========================================================================
-      // 5. NATURAL GOLDEN-HOUR ENVELOPING SKY DOME (SOFT SUN BLOOM + STRATA CLOUDS)
+      // 5. NATURAL GOLDEN-HOUR ENVELOPING SKY DOME (DYNAMIC VOLUMETRIC CLOUDS)
       // =========================================================================
       const skyUniforms = {
         uZenithColor: { value: new THREE.Color('#7f7c82') },
@@ -1705,9 +1705,13 @@
         uSunHaloColor: { value: new THREE.Color('#ffd38e') },
         uSunIntensity: { value: 1.05 },
         uSunCoreSize: { value: 0.00055 },
-        uCloudLightColor: { value: new THREE.Color('#fae4c4') },
-        uCloudShadowColor: { value: new THREE.Color('#9e837a') },
-        uCloudOpacity: { value: 0.56 },
+        uCloudLightColor: { value: new THREE.Color('#ffe4bc') },
+        uCloudShadowColor: { value: new THREE.Color('#8c6f72') },
+        uCloudOpacity: { value: 0.86 },
+        uCloudCoverage: { value: 0.54 },
+        uCloudDensity: { value: 1.05 },
+        uCloudSpeed: { value: 0.3 },
+        uCloudSilverLining: { value: 1.18 },
         uStarOpacity: { value: 0.0 },
         uTime: { value: 0.0 },
       };
@@ -1738,6 +1742,10 @@
           uniform vec3 uCloudLightColor;
           uniform vec3 uCloudShadowColor;
           uniform float uCloudOpacity;
+          uniform float uCloudCoverage;
+          uniform float uCloudDensity;
+          uniform float uCloudSpeed;
+          uniform float uCloudSilverLining;
           uniform float uStarOpacity;
           uniform float uTime;
 
@@ -1747,26 +1755,59 @@
             return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
           }
 
-          float noise(vec2 p) {
-            vec2 i = floor(p);
-            vec2 f = fract(p);
-            vec2 u = f * f * (3.0 - 2.0 * f);
-            return mix(
-              mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
-              mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-              u.y
-            );
+          float hash3(vec3 p) {
+            return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453123);
           }
 
-          float fbm(vec2 p) {
+          float noise3(vec3 p) {
+            vec3 i = floor(p);
+            vec3 f = fract(p);
+            vec3 u = f * f * (3.0 - 2.0 * f);
+
+            float n000 = hash3(i + vec3(0.0, 0.0, 0.0));
+            float n100 = hash3(i + vec3(1.0, 0.0, 0.0));
+            float n010 = hash3(i + vec3(0.0, 1.0, 0.0));
+            float n110 = hash3(i + vec3(1.0, 1.0, 0.0));
+            float n001 = hash3(i + vec3(0.0, 0.0, 1.0));
+            float n101 = hash3(i + vec3(1.0, 0.0, 1.0));
+            float n011 = hash3(i + vec3(0.0, 1.0, 1.0));
+            float n111 = hash3(i + vec3(1.0, 1.0, 1.0));
+
+            float nx00 = mix(n000, n100, u.x);
+            float nx10 = mix(n010, n110, u.x);
+            float nx01 = mix(n001, n101, u.x);
+            float nx11 = mix(n011, n111, u.x);
+
+            return mix(mix(nx00, nx10, u.y), mix(nx01, nx11, u.y), u.z);
+          }
+
+          float fbmCloud3(vec3 p) {
             float v = 0.0;
-            float a = 0.5;
+            float a = 0.52;
             for (int i = 0; i < 4; i++) {
-              v += a * noise(p);
-              p = p * 2.02 + vec2(2.3, 7.1);
-              a *= 0.5;
+              v += a * noise3(p);
+              p = p * 2.04 + vec3(13.7, 7.3, 19.1);
+              a *= 0.48;
             }
             return v;
+          }
+
+          // Henyey-Greenstein scattering phase for realistic forward silver-lining glow
+          float hgPhase(float cosTheta, float g) {
+            float g2 = g * g;
+            return (1.0 - g2) / (4.0 * 3.14159265 * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.001), 1.5));
+          }
+
+          float sampleVolumetricCloud(vec3 p, float hFrac, float drift) {
+            // Soft flat-bottomed, billowy-top cumulus altitude envelope
+            float heightProfile = smoothstep(0.0, 0.22, hFrac) * smoothstep(1.0, 0.42, hFrac);
+            vec3 q = p * vec3(0.32, 0.62, 0.32) + vec3(drift * 0.42, 0.0, drift * 0.19);
+            float baseShape = fbmCloud3(q);
+            float detailWisp = noise3(q * 2.65 - vec3(drift * 0.35, hFrac * 1.4, -drift * 0.22));
+            float raw = baseShape * 0.80 + detailWisp * 0.20;
+            float threshold = mix(0.68, 0.38, clamp(uCloudCoverage, 0.0, 1.0));
+            float shaped = smoothstep(threshold, threshold + 0.32, raw) * heightProfile;
+            return shaped * uCloudDensity;
           }
 
           void main() {
@@ -1778,7 +1819,7 @@
             sky = mix(sky, uZenithColor, smoothstep(0.18, 0.78, max(h, 0.0)));
             sky = mix(uGroundColor, sky, smoothstep(-0.14, 0.02, h));
 
-            // Natural small luminous sun core with wide silky atmospheric Mie bloom (no cartoon flat disc)
+            // Natural small luminous sun/moon core with wide silky atmospheric Mie bloom
             vec3 sDir = normalize(uSunDir);
             float sunDot = max(dot(dir, sDir), 0.0);
             float wideGlow = pow(sunDot, 3.2) * 0.24 + pow(sunDot, 14.0) * 0.34;
@@ -1789,22 +1830,63 @@
             sky += uSunHaloColor * wideGlow * uSunIntensity * smoothstep(-0.1, 0.12, h);
             sky += uSunColor * (tightGlow * 0.9 + core * 1.45) * uSunIntensity * aboveHoriz;
 
-            // Soft horizontal layered clouds with warm sunlit undersides and muted mauve-taupe tops
-            if (h > 0.015) {
-              vec2 cloudUv = vec2(dir.x, dir.z) / (h + 0.22) * vec2(1.1, 1.85) + vec2(uTime * 0.004, uTime * 0.0018);
-              float c1 = fbm(cloudUv);
-              float c2 = fbm(cloudUv * 2.15 - vec2(uTime * 0.003, 0.4));
-              float density = smoothstep(0.45, 0.80, c1 * 0.68 + c2 * 0.32);
-              float elevMask = smoothstep(0.02, 0.16, h) * (1.0 - smoothstep(0.58, 0.95, h));
+            // Dynamic raymarched volumetric clouds reacting to Amanecer / Atardecer / Anochecer
+            float cloudTransmittance = 1.0;
+            if (h > 0.012 && uCloudOpacity > 0.01) {
+              const float CLOUD_BASE = 1.35;
+              const float CLOUD_TOP = 2.85;
+              float clampedY = max(h, 0.065);
+              float tStart = CLOUD_BASE / clampedY;
+              float tEnd = min(CLOUD_TOP / clampedY, tStart + 8.5);
+              float stepLen = (tEnd - tStart) / 9.0;
+              float drift = uTime * 0.095 * max(uCloudSpeed, 0.05);
 
-              float sunRim = pow(sunDot, 3.0) * 0.62 + (1.0 - smoothstep(0.45, 0.82, c1)) * 0.38;
-              vec3 cloudCol = mix(uCloudShadowColor, uCloudLightColor, clamp(sunRim, 0.0, 1.0));
-              cloudCol = mix(cloudCol, uSunColor, pow(sunDot, 10.0) * 0.48);
+              // Subtle blue-noise-style ray jitter eliminates horizontal layer banding
+              float jitter = hash(dir.xz * 289.7 + vec2(fract(uTime * 0.02))) * stepLen * 0.65;
+              float t = tStart + jitter;
 
-              sky = mix(sky, cloudCol, density * elevMask * uCloudOpacity);
+              float fwdPhase = hgPhase(sunDot, 0.62) * 1.75 + hgPhase(sunDot, -0.22) * 0.45;
+              vec3 cloudLightAccum = vec3(0.0);
+
+              for (int i = 0; i < 9; i++) {
+                vec3 samplePos = dir * t;
+                float hFrac = clamp((samplePos.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE), 0.0, 1.0);
+                float dens = sampleVolumetricCloud(samplePos, hFrac, drift);
+
+                if (dens > 0.002) {
+                  // 2-tap directional light march toward sun/moon for volumetric self-shadowing
+                  float dSun1 = sampleVolumetricCloud(samplePos + sDir * 0.34, clamp(hFrac + sDir.y * 0.24, 0.0, 1.0), drift);
+                  float dSun2 = sampleVolumetricCloud(samplePos + sDir * 0.88, clamp(hFrac + sDir.y * 0.56, 0.0, 1.0), drift);
+                  float opticalDepth = (dSun1 * 0.65 + dSun2 * 0.95) * 1.35;
+                  float beer = exp(-opticalDepth);
+                  float powder = 0.38 + 0.62 * (1.0 - exp(-dens * 2.6));
+                  float sunEnergy = beer * powder;
+
+                  // Ambient sky dome + warm horizon bounce + direct sunlit silver-lining rim
+                  vec3 ambientCol = mix(uCloudShadowColor, uCloudLightColor, 0.24 + 0.76 * hFrac);
+                  ambientCol = mix(ambientCol, uHorizonColor, (1.0 - hFrac) * 0.20);
+                  vec3 directCol = mix(uCloudLightColor, uSunColor, 0.58) * sunEnergy * (0.48 + fwdPhase * uCloudSilverLining);
+                  vec3 stepCol = ambientCol * (0.64 + 0.36 * beer) + directCol * (0.42 + 0.45 * uSunIntensity);
+
+                  float stepAlpha = 1.0 - exp(-dens * stepLen * 0.72);
+                  cloudLightAccum += cloudTransmittance * stepCol * stepAlpha;
+                  cloudTransmittance *= (1.0 - stepAlpha);
+                  if (cloudTransmittance < 0.04) break;
+                }
+                t += stepLen;
+              }
+
+              float cloudAlpha = clamp((1.0 - cloudTransmittance) * uCloudOpacity, 0.0, 1.0);
+              float horizonFade = smoothstep(0.015, 0.16, h);
+              float finalCloudMask = cloudAlpha * horizonFade;
+              vec3 cloudFinal = cloudLightAccum / max(1.0 - cloudTransmittance, 0.001);
+              // Gentle aerial perspective blends far clouds softly into horizon mist
+              cloudFinal = mix(uHorizonColor, cloudFinal, smoothstep(0.015, 0.22, h));
+              sky = mix(sky, cloudFinal, finalCloudMask);
+              cloudTransmittance = mix(1.0, cloudTransmittance, horizonFade * uCloudOpacity);
             }
 
-            // Crisp starfield for Anochecer
+            // Crisp starfield for Anochecer (naturally veiled behind thick volumetric clouds)
             if (uStarOpacity > 0.01 && h > 0.03) {
               vec2 starGrid = floor((dir.xz / (h + 0.35)) * 190.0);
               float starRand = hash(starGrid);
@@ -1814,7 +1896,7 @@
                 float twinkle = 0.65 + 0.35 * sin(uTime * (2.1 + starRand * 4.5) + starRand * 110.0);
                 float starBright = smoothstep(0.24, 0.02, d) * twinkle * smoothstep(0.04, 0.26, h);
                 vec3 starTint = mix(vec3(0.84, 0.91, 1.0), vec3(1.0, 0.95, 0.85), fract(starRand * 37.0));
-                sky += starTint * starBright * uStarOpacity * 1.3;
+                sky += starTint * starBright * uStarOpacity * cloudTransmittance * 1.35;
               }
             }
 
@@ -1958,37 +2040,115 @@
       scene.add(terrainMesh);
 
       // =========================================================================
-      // 7. SHARED WORLD-SPACE GPU WIND-WAVE SHADER (PBR-PRESERVING onBeforeCompile)
+      // 7. SHARED WORLD-SPACE GPU WIND-WAVE & HELIOTROPISM SHADER (onBeforeCompile)
       // =========================================================================
       const windUniforms = {
         uTime: { value: 0 },
         uWindStrength: { value: 1.0 },
+        uHelioYaw: { value: 0.44 },
+        uHelioPitch: { value: 0.04 },
+        uHelioSunWeight: { value: 1.0 },
       };
 
-      function applyWindShader(material, extraFlutter = 0.0) {
+      function applyWindShader(material, extraFlutter = 0.0, enableHelio = false) {
         material.onBeforeCompile = (shader) => {
           shader.uniforms.uWindTime = windUniforms.uTime;
           shader.uniforms.uWindStrength = windUniforms.uWindStrength;
           shader.uniforms.uExtraFlutter = { value: extraFlutter };
+          shader.uniforms.uHelioYaw = windUniforms.uHelioYaw;
+          shader.uniforms.uHelioPitch = windUniforms.uHelioPitch;
+          shader.uniforms.uHelioSunWeight = windUniforms.uHelioSunWeight;
+          shader.uniforms.uEnableHelio = { value: enableHelio ? 1.0 : 0.0 };
 
           shader.vertexShader =
             `
             uniform float uWindTime;
             uniform float uWindStrength;
             uniform float uExtraFlutter;
+            uniform float uHelioYaw;
+            uniform float uHelioPitch;
+            uniform float uHelioSunWeight;
+            uniform float uEnableHelio;
             ` + shader.vertexShader;
+
+          if (enableHelio) {
+            shader.vertexShader = shader.vertexShader.replace(
+              '#include <beginnormal_vertex>',
+              `
+              #include <beginnormal_vertex>
+              if ( uEnableHelio > 0.5 ) {
+                vec2 hlNRoot = vec2( 0.0 );
+                #ifdef USE_INSTANCING
+                  hlNRoot = vec2( instanceMatrix[3][0], instanceMatrix[3][2] );
+                #endif
+                float hlNSeed = fract( sin( dot( hlNRoot, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+                float hlNVar = 0.82 + 0.34 * hlNSeed;
+                float hlNSlow = sin( uWindTime * 0.21 + hlNSeed * 6.283185 ) * 0.075 * uHelioSunWeight;
+                float hlNTwist = smoothstep( 0.10, 1.05, position.y );
+                float hlNPitchW = smoothstep( 0.24, 1.08, position.y );
+
+                float hlNPitch = -uHelioPitch * hlNVar * hlNPitchW;
+                float hlNcp = cos( hlNPitch );
+                float hlNsp = sin( hlNPitch );
+                float hlNy1 = objectNormal.y * hlNcp - objectNormal.z * hlNsp;
+                float hlNz1 = objectNormal.y * hlNsp + objectNormal.z * hlNcp;
+                objectNormal.y = hlNy1;
+                objectNormal.z = hlNz1;
+
+                float hlNYaw = ( uHelioYaw * hlNVar + hlNSlow ) * hlNTwist;
+                float hlNcy = cos( hlNYaw );
+                float hlNsy = sin( hlNYaw );
+                float hlNx2 = objectNormal.x * hlNcy + objectNormal.z * hlNsy;
+                float hlNz2 = -objectNormal.x * hlNsy + objectNormal.z * hlNcy;
+                objectNormal.x = hlNx2;
+                objectNormal.z = hlNz2;
+              }
+              `
+            );
+          }
 
           shader.vertexShader = shader.vertexShader.replace(
             '#include <project_vertex>',
             `
-            vec4 mvPosition = vec4( transformed, 1.0 );
+            vec3 localPos = transformed;
             vec2 windRoot = vec2( 0.0 );
             #ifdef USE_INSTANCING
               windRoot = vec2( instanceMatrix[3][0], instanceMatrix[3][2] );
+            #endif
+
+            // Heliotropismo suave: el tallo superior gira lentamente siguiendo al sol sin despegar flor ni hojas
+            if ( uEnableHelio > 0.5 ) {
+              float hlPSeed = fract( sin( dot( windRoot, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+              float hlPVar = 0.82 + 0.34 * hlPSeed;
+              float hlPSlow = sin( uWindTime * 0.21 + hlPSeed * 6.283185 ) * 0.075 * uHelioSunWeight;
+              float hlPTwist = smoothstep( 0.10, 1.05, localPos.y );
+              float hlPPitchW = smoothstep( 0.24, 1.08, localPos.y );
+
+              // Inclinación suave del cuello hacia la elevación solar (anclada al cuello superior en y = 1.08)
+              float hlPPitch = -uHelioPitch * hlPVar * hlPPitchW;
+              float hlPcp = cos( hlPPitch );
+              float hlPsp = sin( hlPPitch );
+              float hlPRelY = localPos.y - 1.08;
+              float hlPRelZ = localPos.z;
+              localPos.y = 1.08 + hlPRelY * hlPcp - hlPRelZ * hlPsp;
+              localPos.z = hlPRelY * hlPsp + hlPRelZ * hlPcp;
+
+              // Giro heliotrópico gradual desde la base fija (y=0) hasta la cabeza rígida (y>=1.05)
+              float hlPYaw = ( uHelioYaw * hlPVar + hlPSlow ) * hlPTwist;
+              float hlPcy = cos( hlPYaw );
+              float hlPsy = sin( hlPYaw );
+              float hlPRotX = localPos.x * hlPcy + localPos.z * hlPsy;
+              float hlPRotZ = -localPos.x * hlPsy + localPos.z * hlPcy;
+              localPos.x = hlPRotX;
+              localPos.z = hlPRotZ;
+            }
+
+            vec4 mvPosition = vec4( localPos, 1.0 );
+            #ifdef USE_INSTANCING
               mvPosition = instanceMatrix * mvPosition;
             #endif
 
-            float hNorm = clamp( transformed.y / 1.42, 0.0, 1.35 );
+            float hNorm = clamp( localPos.y / 1.42, 0.0, 1.35 );
             float bend = pow( hNorm, 1.6 );
 
             // Organic rolling wind waves sweeping coherently across the valley (windRoot is vec2: .x=worldX, .y=worldZ)
@@ -2005,7 +2165,7 @@
             mvPosition.y -= ( swayX * swayX + swayZ * swayZ ) * 0.22;
 
             if ( uExtraFlutter > 0.0 ) {
-              float tipFlutter = sin( uWindTime * 4.1 + windRoot.x * 0.8 + windRoot.y * 0.6 + transformed.x * 7.5 + transformed.z * 7.5 );
+              float tipFlutter = sin( uWindTime * 4.1 + windRoot.x * 0.8 + windRoot.y * 0.6 + localPos.x * 7.5 + localPos.z * 7.5 );
               mvPosition.y += tipFlutter * uExtraFlutter * gustEnvelope * uWindStrength * hNorm;
             }
 
@@ -2014,7 +2174,7 @@
             `
           );
         };
-        material.customProgramCacheKey = () => `sunflower-breeze-v2-${extraFlutter.toFixed(3)}`;
+        material.customProgramCacheKey = () => `sunflower-breeze-helio-v3-${extraFlutter.toFixed(3)}-${enableHelio ? 1 : 0}`;
       }
 
       // =========================================================================
@@ -2361,11 +2521,11 @@
         side: THREE.DoubleSide,
       });
 
-      applyWindShader(stemMat, 0.0);
-      applyWindShader(leafMat, 0.018);
-      applyWindShader(calyxMat, 0.0);
-      applyWindShader(discMat, 0.0);
-      applyWindShader(petalMat, 0.024);
+      applyWindShader(stemMat, 0.0, true);
+      applyWindShader(leafMat, 0.018, true);
+      applyWindShader(calyxMat, 0.0, true);
+      applyWindShader(discMat, 0.0, true);
+      applyWindShader(petalMat, 0.024, true);
 
       // =========================================================================
       // 9. MASSIVE DENSE SEA OF SUNFLOWERS (NEAR/MID 4,000 FULL + 6,800 DISTANT)
@@ -3437,9 +3597,16 @@
           sunIntensity: 2.15,
           sunDiscIntensity: 0.95,
           sunCoreSize: 0.0005,
-          cloudLight: new THREE.Color('#fff0e6'),
-          cloudShadow: new THREE.Color('#a696a4'),
-          cloudOpacity: 0.5,
+          cloudLight: new THREE.Color('#fff1e8'),
+          cloudShadow: new THREE.Color('#a896ab'),
+          cloudOpacity: 0.78,
+          cloudCoverage: 0.48,
+          cloudDensity: 0.85,
+          cloudSpeed: 0.22,
+          cloudSilverLining: 0.92,
+          helioYaw: -0.54,
+          helioPitch: 0.09,
+          helioSunWeight: 1.0,
           hemiSky: new THREE.Color('#d6ddf0'),
           hemiGround: new THREE.Color('#3a4a25'),
           hemiIntensity: 1.0,
@@ -3467,9 +3634,16 @@
           sunIntensity: 2.55,
           sunDiscIntensity: 1.08,
           sunCoreSize: 0.00055,
-          cloudLight: new THREE.Color('#fae4c4'),
-          cloudShadow: new THREE.Color('#9c8279'),
-          cloudOpacity: 0.56,
+          cloudLight: new THREE.Color('#ffe4bc'),
+          cloudShadow: new THREE.Color('#8c6f72'),
+          cloudOpacity: 0.86,
+          cloudCoverage: 0.54,
+          cloudDensity: 1.05,
+          cloudSpeed: 0.3,
+          cloudSilverLining: 1.18,
+          helioYaw: 0.44,
+          helioPitch: 0.04,
+          helioSunWeight: 1.0,
           hemiSky: new THREE.Color('#dce0ea'),
           hemiGround: new THREE.Color('#2f3f1d'),
           hemiIntensity: 0.94,
@@ -3497,9 +3671,16 @@
           sunIntensity: 0.85,
           sunDiscIntensity: 0.72,
           sunCoreSize: 0.00034,
-          cloudLight: new THREE.Color('#354f78'),
-          cloudShadow: new THREE.Color('#111d32'),
-          cloudOpacity: 0.32,
+          cloudLight: new THREE.Color('#4e6fa3'),
+          cloudShadow: new THREE.Color('#0c1629'),
+          cloudOpacity: 0.58,
+          cloudCoverage: 0.38,
+          cloudDensity: 0.62,
+          cloudSpeed: 0.16,
+          cloudSilverLining: 0.72,
+          helioYaw: -0.1,
+          helioPitch: -0.15,
+          helioSunWeight: 0.25,
           hemiSky: new THREE.Color('#3e6099'),
           hemiGround: new THREE.Color('#0e1710'),
           hemiIntensity: 0.6,
@@ -3532,6 +3713,13 @@
         cloudLight: PRESETS.sunset.cloudLight.clone(),
         cloudShadow: PRESETS.sunset.cloudShadow.clone(),
         cloudOpacity: PRESETS.sunset.cloudOpacity,
+        cloudCoverage: PRESETS.sunset.cloudCoverage,
+        cloudDensity: PRESETS.sunset.cloudDensity,
+        cloudSpeed: PRESETS.sunset.cloudSpeed,
+        cloudSilverLining: PRESETS.sunset.cloudSilverLining,
+        helioYaw: PRESETS.sunset.helioYaw,
+        helioPitch: PRESETS.sunset.helioPitch,
+        helioSunWeight: PRESETS.sunset.helioSunWeight,
         hemiSky: PRESETS.sunset.hemiSky.clone(),
         hemiGround: PRESETS.sunset.hemiGround.clone(),
         hemiIntensity: PRESETS.sunset.hemiIntensity,
@@ -5503,7 +5691,80 @@
         return activeMemoryIndex !== null;
       }
 
+      const MEDIA_BASE_CANDIDATES = [
+        './assets/aistudio/',
+        './public/assets/aistudio/',
+        './assets/',
+        './',
+        './public/assets/',
+        './public/',
+      ];
+      let resolvedMediaBasePrefix = null;
+      let polaroidMediaLoadToken = 0;
+
+      function extractCleanMediaFileName(mediaUrl) {
+        if (!mediaUrl) return '';
+        const clean = mediaUrl.split('?')[0].split('#')[0];
+        const parts = clean.split('/');
+        return parts[parts.length - 1] || '';
+      }
+
+      function buildMediaCandidateUrls(mem) {
+        const primary = mem.mediaUrl || '';
+        const fileName = extractCleanMediaFileName(primary);
+        const urls = [];
+        const pushUnique = (u) => {
+          if (u && !urls.includes(u)) urls.push(u);
+        };
+
+        // Si ya se encontró una ruta válida en este servidor (local o GitHub Pages), priorizarla primero
+        if (resolvedMediaBasePrefix && fileName) {
+          pushUnique(`${resolvedMediaBasePrefix}${fileName}`);
+        }
+        pushUnique(primary);
+        if (fileName) {
+          for (let i = 0; i < MEDIA_BASE_CANDIDATES.length; i++) {
+            pushUnique(`${MEDIA_BASE_CANDIDATES[i]}${fileName}`);
+          }
+          // Respaldo adicional por sensibilidad a mayúsculas en servidores Linux / GitHub Pages
+          const upperExtName = fileName.replace(/(\.[a-z0-9]+)$/i, (ext) => ext.toUpperCase());
+          if (upperExtName !== fileName) {
+            for (let i = 0; i < MEDIA_BASE_CANDIDATES.length; i++) {
+              pushUnique(`${MEDIA_BASE_CANDIDATES[i]}${upperExtName}`);
+            }
+          }
+        }
+        return urls;
+      }
+
+      function rememberWorkingMediaPrefix(loadedUrl, fileName) {
+        if (!loadedUrl || !fileName) return;
+        const lowerLoaded = loadedUrl.toLowerCase();
+        const lowerFile = fileName.toLowerCase();
+        if (lowerLoaded.endsWith(lowerFile)) {
+          const prefix = loadedUrl.slice(0, loadedUrl.length - fileName.length);
+          if (prefix) resolvedMediaBasePrefix = prefix;
+        }
+      }
+
+      function showPolaroidMediaError(mem) {
+        polaroidImgEl.onload = null;
+        polaroidImgEl.onerror = null;
+        polaroidImgEl.hidden = true;
+        polaroidImgEl.removeAttribute('src');
+        polaroidVideoEl.onloadeddata = null;
+        polaroidVideoEl.onerror = null;
+        polaroidVideoEl.hidden = true;
+        polaroidEmptyLabelEl.textContent = `Recuerdo #${mem.code} no disponible`;
+        polaroidEmptyEl.hidden = false;
+      }
+
       function stopPolaroidVideo() {
+        polaroidMediaLoadToken += 1;
+        polaroidImgEl.onload = null;
+        polaroidImgEl.onerror = null;
+        polaroidVideoEl.onloadeddata = null;
+        polaroidVideoEl.onerror = null;
         polaroidVideoEl.pause();
         try {
           polaroidVideoEl.currentTime = 0;
@@ -5518,38 +5779,87 @@
 
       function renderPolaroidMedia(mem) {
         stopPolaroidVideo();
+        const loadToken = ++polaroidMediaLoadToken;
+        const candidates = buildMediaCandidateUrls(mem);
+        const fileName = extractCleanMediaFileName(mem.mediaUrl);
 
-        if (mem.mediaUrl && mem.mediaType === 'video') {
+        if (candidates.length > 0 && mem.mediaType === 'video') {
           polaroidEmptyEl.hidden = true;
           polaroidImgEl.hidden = true;
           polaroidImgEl.removeAttribute('src');
-          polaroidVideoEl.muted = false;
-          polaroidVideoEl.src = mem.mediaUrl;
-          polaroidVideoEl.currentTime = 0;
           polaroidVideoEl.hidden = false;
-          // Reproduce automáticamente al abrir la tarjeta Polaroid (con respaldo silencioso si el navegador bloquea audio)
-          if (isMemoryModalOpen()) {
-            const playPromise = polaroidVideoEl.play();
-            if (playPromise && typeof playPromise.catch === 'function') {
-              playPromise.catch(() => {
-                if (!isMemoryModalOpen()) return;
-                polaroidVideoEl.muted = true;
-                polaroidVideoEl.play().catch(() => {});
-              });
+
+          let attemptIdx = 0;
+          const tryNextVideo = () => {
+            if (loadToken !== polaroidMediaLoadToken) return;
+            if (attemptIdx >= candidates.length) {
+              showPolaroidMediaError(mem);
+              return;
             }
-          }
-        } else if (mem.mediaUrl && mem.mediaType === 'image') {
+            const candidateUrl = candidates[attemptIdx++];
+            polaroidVideoEl.onloadeddata = () => {
+              if (loadToken !== polaroidMediaLoadToken) return;
+              rememberWorkingMediaPrefix(candidateUrl, fileName);
+              polaroidEmptyEl.hidden = true;
+              polaroidVideoEl.hidden = false;
+            };
+            polaroidVideoEl.onerror = () => {
+              if (loadToken !== polaroidMediaLoadToken) return;
+              tryNextVideo();
+            };
+            polaroidVideoEl.muted = false;
+            polaroidVideoEl.src = candidateUrl;
+            try {
+              polaroidVideoEl.currentTime = 0;
+            } catch {
+              // Ignorar antes de cargar metadatos
+            }
+            polaroidVideoEl.load();
+            // Reproduce automáticamente al abrir la tarjeta Polaroid (con respaldo silencioso si el navegador bloquea audio)
+            if (isMemoryModalOpen()) {
+              const playPromise = polaroidVideoEl.play();
+              if (playPromise && typeof playPromise.catch === 'function') {
+                playPromise.catch(() => {
+                  if (loadToken !== polaroidMediaLoadToken || !isMemoryModalOpen()) return;
+                  if (polaroidVideoEl.error) return;
+                  polaroidVideoEl.muted = true;
+                  polaroidVideoEl.play().catch(() => {});
+                });
+              }
+            }
+          };
+
+          tryNextVideo();
+        } else if (candidates.length > 0 && mem.mediaType === 'image') {
           polaroidEmptyEl.hidden = true;
           polaroidVideoEl.hidden = true;
-          polaroidImgEl.src = mem.mediaUrl;
           polaroidImgEl.alt = `Recuerdo #${mem.code}`;
           polaroidImgEl.hidden = false;
+
+          let attemptIdx = 0;
+          const tryNextImage = () => {
+            if (loadToken !== polaroidMediaLoadToken) return;
+            if (attemptIdx >= candidates.length) {
+              showPolaroidMediaError(mem);
+              return;
+            }
+            const candidateUrl = candidates[attemptIdx++];
+            polaroidImgEl.onload = () => {
+              if (loadToken !== polaroidMediaLoadToken) return;
+              rememberWorkingMediaPrefix(candidateUrl, fileName);
+              polaroidEmptyEl.hidden = true;
+              polaroidImgEl.hidden = false;
+            };
+            polaroidImgEl.onerror = () => {
+              if (loadToken !== polaroidMediaLoadToken) return;
+              tryNextImage();
+            };
+            polaroidImgEl.src = candidateUrl;
+          };
+
+          tryNextImage();
         } else {
-          polaroidImgEl.hidden = true;
-          polaroidImgEl.removeAttribute('src');
-          polaroidVideoEl.hidden = true;
-          polaroidEmptyLabelEl.textContent = `Recuerdo #${mem.code} no disponible`;
-          polaroidEmptyEl.hidden = false;
+          showPolaroidMediaError(mem);
         }
       }
 
@@ -6644,6 +6954,16 @@
         currentAtmo.cloudLight.lerp(target.cloudLight, alpha);
         currentAtmo.cloudShadow.lerp(target.cloudShadow, alpha);
         currentAtmo.cloudOpacity += (target.cloudOpacity - currentAtmo.cloudOpacity) * alpha;
+        currentAtmo.cloudCoverage += (target.cloudCoverage - currentAtmo.cloudCoverage) * alpha;
+        currentAtmo.cloudDensity += (target.cloudDensity - currentAtmo.cloudDensity) * alpha;
+        currentAtmo.cloudSpeed += (target.cloudSpeed - currentAtmo.cloudSpeed) * alpha;
+        currentAtmo.cloudSilverLining += (target.cloudSilverLining - currentAtmo.cloudSilverLining) * alpha;
+
+        // Giro heliotrópico más pausado y orgánico para que el campo siga lentamente la trayectoria del sol
+        const helioAlpha = 1.0 - Math.exp(-0.85 * dt);
+        currentAtmo.helioYaw += (target.helioYaw - currentAtmo.helioYaw) * helioAlpha;
+        currentAtmo.helioPitch += (target.helioPitch - currentAtmo.helioPitch) * helioAlpha;
+        currentAtmo.helioSunWeight += (target.helioSunWeight - currentAtmo.helioSunWeight) * helioAlpha;
 
         currentAtmo.hemiSky.lerp(target.hemiSky, alpha);
         currentAtmo.hemiGround.lerp(target.hemiGround, alpha);
@@ -6661,7 +6981,7 @@
         currentAtmo.starOpacity += (target.starOpacity - currentAtmo.starOpacity) * alpha;
         currentAtmo.windStrength += (target.windStrength - currentAtmo.windStrength) * alpha;
 
-        // Sync sky dome, fog, lights, and atmospheric particles
+        // Sync sky dome (volumetric clouds), fog, lights, and atmospheric particles
         skyUniforms.uZenithColor.value.copy(currentAtmo.zenith);
         skyUniforms.uMidColor.value.copy(currentAtmo.mid);
         skyUniforms.uHorizonColor.value.copy(currentAtmo.horizon);
@@ -6674,6 +6994,10 @@
         skyUniforms.uCloudLightColor.value.copy(currentAtmo.cloudLight);
         skyUniforms.uCloudShadowColor.value.copy(currentAtmo.cloudShadow);
         skyUniforms.uCloudOpacity.value = currentAtmo.cloudOpacity;
+        skyUniforms.uCloudCoverage.value = currentAtmo.cloudCoverage;
+        skyUniforms.uCloudDensity.value = currentAtmo.cloudDensity;
+        skyUniforms.uCloudSpeed.value = currentAtmo.cloudSpeed;
+        skyUniforms.uCloudSilverLining.value = currentAtmo.cloudSilverLining;
         skyUniforms.uStarOpacity.value = currentAtmo.starOpacity;
 
         // Dynamically adapt atmospheric fog reach & tint to camera elevation so Panoramic views stay sweeping and clear
@@ -6705,6 +7029,13 @@
         pollenUniforms.uColor.value.copy(currentAtmo.pollenColor);
         fireflyUniforms.uOpacity.value = currentAtmo.fireflyOpacity;
         windUniforms.uWindStrength.value = currentAtmo.windStrength;
+
+        // Oscilación solar lenta continua + orientación por clima (Amanecer -> Atardecer -> Anochecer)
+        const slowSolarSweep = Math.sin(elapsed * 0.12) * 0.14 * currentAtmo.helioSunWeight;
+        const slowSolarTilt = Math.sin(elapsed * 0.09 + 0.8) * 0.035 * currentAtmo.helioSunWeight;
+        windUniforms.uHelioYaw.value = currentAtmo.helioYaw + slowSolarSweep;
+        windUniforms.uHelioPitch.value = currentAtmo.helioPitch + slowSolarTilt;
+        windUniforms.uHelioSunWeight.value = currentAtmo.helioSunWeight;
       }
 
       function updateWalkHud(horizSpeed) {
@@ -6977,7 +7308,14 @@
           const shimmer = 0.5 + 0.5 * Math.sin(elapsed * (2.2 + g * 2.2) + item.phaseOffset);
           const hasMediaBonus = item.memory.mediaUrl ? 0.1 : 0.0;
 
-          headGroup.rotation.x = HEAD_TILT_X + g * 0.12 + waveFine * 0.018 * windStr;
+          // Sutil seguimiento solar en la corola de los 18 girasoles especiales (priorizando mirar al caminante al acercarse)
+          const memHelioBlend = 1.0 - g * 0.6;
+          headGroup.rotation.y = windUniforms.uHelioYaw.value * 0.42 * memHelioBlend;
+          headGroup.rotation.x =
+            HEAD_TILT_X +
+            g * 0.12 -
+            windUniforms.uHelioPitch.value * 0.55 * memHelioBlend +
+            waveFine * 0.018 * windStr;
           outerPetalsMesh.scale.set(1.0 + g * 0.14, 1.0 + g * 0.14, 1.0 - g * 0.36);
           innerPetalsMesh.scale.set(1.0 + g * 0.18, 1.0 + g * 0.18, 1.0 - g * 0.42);
           innerPetalsMesh.position.z = g * 0.016;
